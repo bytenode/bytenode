@@ -461,6 +461,8 @@ BYTENODE_DEBUG=1 ./your-electron-app
 [bytenode] vm.Script created, cachedData accepted.
 ```
 
+Recent V8 builds (notably V8 15.8 in Node 28 and the V8 15.6 build in Electron 45) use a 32-byte SHA-256 source hash and a different field layout (`flagHash` at offset 40, `roChecksum` at 44, payload lengths at 48/52, checksum at 56). The debug dump detects the layout automatically. bytenode also stores the original source length (in header padding, or in a small trailer when the header has no padding) so it can recreate a dummy source for the SHA-256 check; `.jsc` files compiled before this change still load through a best-effort fallback, but recompiling is recommended.
+
 If `versionHash`, `flagHash` or `roChecksum` differ from the runtime dummy, the cached data is incompatible. A mismatched `roChecksum` specifically indicates the `.jsc` was compiled in a different process type than the one loading it (see [Known Issues](#known-issues-and-limitations)).
 
 ---
