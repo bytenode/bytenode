@@ -5,6 +5,7 @@ const fs = require("fs");
 const path = require("path");
 const { describe, it, before, after } = require("mocha");
 const bytenode = require("../lib");
+const packageJson = require("../package.json");
 const { createTempDirectory, removeDirectory, runNode } = require("./helpers");
 
 const cli = path.resolve(__dirname, "../lib/cli.js");
@@ -26,7 +27,7 @@ describe("Bytenode CLI", function () {
     assert.equal(help.status, 0, help.stderr);
     assert.match(help.stdout, /Usage: bytenode/);
     assert.equal(version.status, 0, version.stderr);
-    assert.match(version.stdout, /bytenode 2\.1\.0/);
+    assert.ok(version.stdout.includes(`bytenode ${packageJson.version}`), version.stdout);
     const nodeVersion = process.versions.node.split(".").join("\\.");
     assert.match(version.stdout, new RegExp(`Node ${nodeVersion}\n`));
   });
