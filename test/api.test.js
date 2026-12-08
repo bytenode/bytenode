@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const { describe, it, before, after } = require('mocha');
 const bytenode = require('../lib');
+const cacheFormat = require('../lib/cache-format');
 const packageJson = require('../package.json');
 const { createTempDirectory, removeDirectory } = require('./helpers');
 
@@ -50,6 +51,39 @@ describe('Bytenode public API', function () {
     assert.ok(bytecode.length > 24);
     assert.equal(bytenode.runBytecode(bytecode), 42);
     assert.equal(bytenode.runBytecode(compressed), 42);
+  });
+
+  it('compiles and runs a source longer than its cached payload', () => {
+    const source = '//' + 'x'.repeat(512 * 1024) + '\n40 + 2;';
+    const bytecode = bytenode.compileCode(source);
+
+    assert.ok(bytecode.length < source.length,
+      'the cached payload should be much smaller than the source');
+    assert.equal(bytenode.runBytecode(bytecode), 42);
+  });
+
+  it('loads an extended cache whose stored source length was removed', function () {
+    const source = '//' + 'x'.repeat(256 * 1024) + '\n40 + 2;';
+    const bytecode = bytenode.compileCode(source);
+    const layout = cacheFormat.detectHeaderLayout(bytecode);
+    if (!layout.extended) this.skip();
+
+    let stripped;
+    if (layout.sourceLengthOffset !== null) {
+      stripped = Buffer.from(bytecode);
+      // Zeroing the sentinel is exactly what caches written by older bytenode
+      // builds look like.
+      stripped.writeUInt32LE(0, layout.sourceLengthOffset);
+    } else {
+      const trailerSize = bytecode.length - layout.headerSize -
+        bytecode.readUInt32LE(layout.payloadLengthOffset);
+      assert.equal(bytecode.subarray(-trailerSize, -trailerSize + 4).toString('ascii'), 'BTSL');
+      stripped = Buffer.from(bytecode.subarray(0, bytecode.length - trailerSize));
+    }
+
+    const strippedLayout = cacheFormat.detectHeaderLayout(stripped);
+    assert.equal(cacheFormat.readStoredSourceLength(stripped, strippedLayout), null);
+    assert.equal(bytenode.runBytecode(stripped), 42);
   });
 
   it('rejects invalid source and invalid bytecode with useful errors', () => {

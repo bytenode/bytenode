@@ -64,7 +64,10 @@ guiTests('Electron process-specific bytecode', function () {
   it('loads main-process bytecode in an Electron main process', async () => {
     const source = path.join(directory, 'main-module.js');
     const output = path.join(directory, 'main-module.jsc');
-    fs.writeFileSync(source, 'module.exports = 42;\n');
+    // The long comment makes the cached payload far smaller than the source.
+    // This verifies that the source length stored beside the V8 header is used
+    // rather than a fallback estimate based on the file size.
+    fs.writeFileSync(source, '//' + 'x'.repeat(256 * 1024) + '\nmodule.exports = 42;\n');
     await bytenode.compileFile({ filename: source, output, electronMain: true });
 
     const runner = path.join(directory, 'run-main.js');
