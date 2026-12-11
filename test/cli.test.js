@@ -3,6 +3,7 @@
 const assert = require("assert").strict;
 const fs = require("fs");
 const path = require("path");
+const { spawnSync } = require("child_process");
 const { describe, it, before, after } = require("mocha");
 const bytenode = require("../lib");
 const packageJson = require("../package.json");
@@ -71,6 +72,23 @@ describe("Bytenode CLI", function () {
     });
     assert.equal(stdin.status, 1);
     assert.match(stdin.stderr, /requires one or more input files/);
+  });
+
+  it("preserves the Node heap limit when running bytecode", () => {
+    const source = path.join(directory, "heap-limit.js");
+    const compiled = path.join(directory, "heap-limit.jsc");
+    fs.writeFileSync(source, 'console.log(require("v8").getHeapStatistics().heap_size_limit);\n');
+
+    const compilation = runNode(cli, ["--compile", source]);
+    assert.equal(compilation.status, 0, compilation.stderr);
+
+    for (const flag of ["--max-old-space-size=128", "--max_old_space_size=256"]) {
+      const expected = spawnSync(process.execPath, [flag, source], { encoding: "utf8" });
+      assert.equal(expected.status, 0, expected.stderr);
+      const result = spawnSync(process.execPath, [flag, cli, compiled], { encoding: "utf8" });
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(result.stdout, expected.stdout);
+    }
   });
 
   it("compiles stdin into a runnable plain-script cache", () => {
