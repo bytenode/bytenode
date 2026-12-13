@@ -3,6 +3,7 @@
 const assert = require("assert").strict;
 const fs = require("fs");
 const path = require("path");
+const { spawnSync } = require("child_process");
 const { describe, it, before, after } = require("mocha");
 const bytenode = require("../lib");
 const packageJson = require("../package.json");
@@ -71,6 +72,59 @@ describe("Bytenode CLI", function () {
     });
     assert.equal(stdin.status, 1);
     assert.match(stdin.stderr, /requires one or more input files/);
+  });
+
+  it("forwards Node options and script arguments to the runtime", () => {
+    const source = path.join(directory, "runtime.js");
+    const compiled = path.join(directory, "runtime.jsc");
+    fs.writeFileSync(
+      source,
+      'console.log(require("v8").getHeapStatistics().heap_size_limit);\n' +
+        "console.log(JSON.stringify(process.argv.slice(2)));\n"
+    );
+
+    const compilation = runNode(cli, ["--compile", source]);
+    assert.equal(compilation.status, 0, compilation.stderr);
+
+    const scriptArguments = ["one"];
+
+    for (const flag of ["--max-old-space-size=192", "--max_old_space_size=192"]) {
+      const expected = spawnSync(
+        process.execPath,
+        [flag, source, ...scriptArguments],
+        { encoding: "utf8" }
+      );
+      assert.equal(expected.status, 0, expected.stderr);
+
+      for (const args of [
+        [compiled, flag, ...scriptArguments],
+        [flag, compiled, ...scriptArguments],
+      ]) {
+        const result = runNode(cli, args);
+        assert.equal(result.status, 0, result.stderr);
+        assert.equal(result.stdout, expected.stdout);
+      }
+
+      const inherited = spawnSync(
+        process.execPath,
+        [flag, cli, compiled, ...scriptArguments],
+        { encoding: "utf8" }
+      );
+      assert.equal(inherited.status, 0, inherited.stderr);
+      assert.equal(inherited.stdout, expected.stdout);
+    }
+
+    const asScriptArgument = runNode(cli, [
+      compiled,
+      "--",
+      "one",
+      "--max-old-space-size=192",
+    ]);
+    assert.equal(asScriptArgument.status, 0, asScriptArgument.stderr);
+    assert.deepEqual(
+      JSON.parse(asScriptArgument.stdout.trim().split("\n")[1]),
+      ["one", "--max-old-space-size=192"]
+    );
   });
 
   it("compiles stdin into a runnable plain-script cache", () => {
