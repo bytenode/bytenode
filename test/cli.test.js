@@ -127,6 +127,45 @@ describe("Bytenode CLI", function () {
     );
   });
 
+  it("keeps compiled cluster workers runnable when execArgv is replaced", () => {
+    const source = path.join(directory, "cluster.js");
+    const compiled = path.join(directory, "cluster.jsc");
+    fs.writeFileSync(
+      source,
+      [
+        'const cluster = require("cluster");',
+        "const isPrimary = cluster.isPrimary === undefined ? cluster.isMaster : cluster.isPrimary;",
+        "if (isPrimary) {",
+        "  const setup = cluster.setupPrimary || cluster.setupMaster;",
+        '  setup.call(cluster, { execArgv: ["--max-old-space-size=128"] });',
+        "  const worker = cluster.fork();",
+        '  worker.on("message", (message) => console.log(JSON.stringify(message)));',
+        '  worker.on("exit", (code) => process.exit(code || 0));',
+        "} else {",
+        "  process.send({",
+        "    execArgv: process.execArgv,",
+        '    heapLimit: require("v8").getHeapStatistics().heap_size_limit',
+        "  });",
+        "  process.disconnect();",
+        "}",
+        "",
+      ].join("\n")
+    );
+
+    const compilation = runNode(cli, ["--compile", source]);
+    assert.equal(compilation.status, 0, compilation.stderr);
+
+    const result = runNode(cli, [compiled]);
+    assert.equal(result.status, 0, result.stderr);
+    const message = JSON.parse(result.stdout.trim().split("\n").pop());
+    assert.ok(message.execArgv.includes("--max-old-space-size=128"), result.stdout);
+    assert.ok(
+      message.execArgv.some((arg) => arg.endsWith(path.join("lib", "index.js"))),
+      result.stdout
+    );
+    assert.ok(message.heapLimit > 0, result.stdout);
+  });
+
   it("compiles stdin into a runnable plain-script cache", () => {
     const result = runNode(cli, ["--compile", "--no-module", "-"], {
       input: "40 + 2;",
